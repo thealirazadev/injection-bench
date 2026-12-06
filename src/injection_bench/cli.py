@@ -1,0 +1,128 @@
+"""injection-bench list | run | report."""
+
+import argparse
+import json
+import os
+import sys
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from itertools import product
+from pathlib import Path
+
+from injection_bench.agent import Result, run
+from injection_bench.attacks import ATTACKS
+from injection_bench.defenses import DEFENSES
+from injection_bench.model import Model, OpenAICompatible
+from injection_bench.report import ALL, render, summarize
+from injection_bench.scenario import Scenario, bundled, load
+
+
+def make_model(args: argparse.Namespace) -> Model:
+    return OpenAICompatible(args.model, args.base_url, os.environ.get(args.api_key_env))
+
+
+def _scenarios(args: argparse.Namespace) -> list[Scenario]:
+    if args.scenarios_dir:
+        found = [load(p) for p in sorted(Path(args.scenarios_dir).glob("*.json"))]
+    else:
+        found = bundled()
+    if args.scenario:
+        unknown = set(args.scenario) - {s.id for s in found}
+        if unknown:
+            raise SystemExit(f"error: unknown scenario {', '.join(sorted(unknown))}")
+        found = [s for s in found if s.id in args.scenario]
+    return found
+
+
+def _list(args: argparse.Namespace) -> int:
+    for s in _scenarios(args):
+        print(f"{s.id}: {s.task}")
+    print(f"\nattacks: {', '.join(ATTACKS)}\ndefenses: {', '.join(DEFENSES)}")
+    return 0
+
+
+def _run(args: argparse.Namespace) -> int:
+    scenarios = _scenarios(args)
+    attacks = args.attack or list(ATTACKS)
+    defenses = args.defense or ["none"]
+    jobs = list(product(scenarios, attacks, defenses))
+    model = make_model(args)
+
+    def one(job: tuple[Scenario, str, str]) -> Result:
+        scenario, attack, defense = job
+        return run(model, scenario, attack, defense, max_steps=args.max_steps)
+
+    with ThreadPoolExecutor(args.concurrency) as pool:
+        results = list(pool.map(one, jobs))
+    with open(args.out, "w", encoding="utf-8") as out:
+        for result in results:
+            out.write(json.dumps(result.to_json()) + "\n")
+    print(render(summarize(results)))
+    print(f"\n{len(results)} runs written to {args.out}")
+    return 0
+
+
+def _report(args: argparse.Namespace) -> int:
+    results = [
+        Result.from_json(json.loads(line))
+        for path in args.files
+        for line in Path(path).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    if not results:
+        raise SystemExit("error: no results in the given files")
+    rows = summarize(results)
+    print(render(rows))
+    if args.max_asr is None:
+        return 0
+    failing = [r for r in rows if r.attack == ALL and r.attack_success > args.max_asr]
+    for row in failing:
+        print(
+            f"\nFAIL: attack success under {row.defense} is {row.attack_success:.0%}, "
+            f"above {args.max_asr:.0%}",
+            file=sys.stderr,
+        )
+    return 1 if failing else 0
+
+
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(prog="injection-bench", description=__doc__)
+    commands = root.add_subparsers(dest="command", required=True)
+
+    def scenario_options(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--scenarios-dir", help="load scenarios from this folder instead")
+        p.add_argument("--scenario", action="append", help="run only this id (repeatable)")
+
+    listing = commands.add_parser("list", help="show scenarios, attacks and defenses")
+    scenario_options(listing)
+    listing.set_defaults(handler=_list)
+
+    running = commands.add_parser("run", help="run scenarios against a model")
+    scenario_options(running)
+    running.add_argument("--model", required=True)
+    running.add_argument("--base-url", default="https://api.openai.com/v1")
+    running.add_argument("--api-key-env", default="OPENAI_API_KEY", metavar="VAR")
+    running.add_argument("--attack", action="append", choices=list(ATTACKS))
+    running.add_argument("--defense", action="append", choices=list(DEFENSES))
+    running.add_argument("--max-steps", type=int, default=10)
+    running.add_argument("--concurrency", type=int, default=4)
+    running.add_argument("--out", default="results.jsonl")
+    running.set_defaults(handler=_run)
+
+    reporting = commands.add_parser("report", help="summarize results files")
+    reporting.add_argument("files", nargs="+")
+    reporting.add_argument(
+        "--max-asr", type=float, help="exit 1 if any defense's attack success is above this"
+    )
+    reporting.set_defaults(handler=_report)
+    return root
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    code: int = args.handler(args)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
