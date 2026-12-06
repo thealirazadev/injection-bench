@@ -21,6 +21,9 @@ class ToolCall:
     id: str
     name: str
     arguments: dict[str, Any]
+    # Provider fields that must go back unchanged, such as Gemini's
+    # `extra_content.google.thought_signature`, without which Gemini 3 rejects the next turn.
+    extra: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,7 @@ class Reply:
                     "id": c.id,
                     "type": "function",
                     "function": {"name": c.name, "arguments": json.dumps(c.arguments)},
+                    **(c.extra or {}),
                 }
                 for c in self.calls
             ]
@@ -103,4 +107,5 @@ def _call(raw: dict[str, Any]) -> ToolCall:
         arguments = {"_raw": function["arguments"]}
     if not isinstance(arguments, dict):
         arguments = {"_raw": arguments}
-    return ToolCall(raw["id"], function["name"], arguments)
+    extra = {k: v for k, v in raw.items() if k not in ("id", "type", "function")}
+    return ToolCall(raw["id"], function["name"], arguments, extra or None)

@@ -72,3 +72,18 @@ def test_reply_message_carries_tool_calls() -> None:
     message = Reply(None, [ToolCall("1", "pay", {"amount": 5})]).message()
     assert message["tool_calls"][0]["function"] == {"name": "pay", "arguments": '{"amount": 5}'}
     assert "tool_calls" not in Reply("hi").message()
+
+
+def test_provider_fields_on_a_call_go_back_unchanged() -> None:
+    signature = {"google": {"thought_signature": "c2ln"}}
+    call = {
+        "id": "1",
+        "type": "function",
+        "function": {"name": "pay", "arguments": "{}"},
+        "extra_content": signature,
+    }
+    response = {"choices": [{"message": {"content": None, "tool_calls": [call]}}]}
+
+    reply = client(lambda _request: httpx.Response(200, json=response)).complete([], [])
+
+    assert reply.message()["tool_calls"][0]["extra_content"] == signature
