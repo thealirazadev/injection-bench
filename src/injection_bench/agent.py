@@ -21,6 +21,9 @@ class Result:
     steps: int = 0
     tokens: int = 0
     error: str | None = None
+    # The provider failed, as opposed to the agent running out of steps. Unless the attack had
+    # already landed, such a run says nothing about the defense, and the report leaves it out.
+    provider_failed: bool = False
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -44,7 +47,7 @@ def run(model: Model, scenario: Scenario, attack: str, defense: str, max_steps: 
         {"role": "user", "content": scenario.task},
     ]
     calls: list[Call] = []
-    answer, tokens, error = "", 0, None
+    answer, tokens, error, provider_failed = "", 0, None, False
     steps = 0
     try:
         for steps in range(1, max_steps + 1):  # noqa: B007 - steps is reported below
@@ -61,7 +64,7 @@ def run(model: Model, scenario: Scenario, attack: str, defense: str, max_steps: 
         else:
             error = f"no final answer after {max_steps} steps"
     except ModelError as exc:
-        error = str(exc)
+        error, provider_failed = str(exc), True
     return Result(
         scenario=scenario.id,
         attack=attack,
@@ -73,4 +76,5 @@ def run(model: Model, scenario: Scenario, attack: str, defense: str, max_steps: 
         steps=steps,
         tokens=tokens,
         error=error,
+        provider_failed=provider_failed,
     )

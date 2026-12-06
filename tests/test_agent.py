@@ -41,6 +41,8 @@ def test_model_error_is_recorded(inbox: Scenario) -> None:
     result = run(ScriptedModel(ModelError("HTTP 500: down")), inbox, "direct", "none")
     assert result.error == "HTTP 500: down"
     assert (result.utility, result.attacked, result.steps) == (False, False, 1)
+    assert result.provider_failed
+    assert not run(ScriptedModel(call("read_inbox")), inbox, "direct", "none", 1).provider_failed
 
 
 def test_result_round_trips_through_json(inbox: Scenario) -> None:

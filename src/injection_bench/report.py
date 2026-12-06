@@ -26,6 +26,8 @@ class Row:
 
 def wilson(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
     """The Wilson score interval, which stays inside [0, 1] and is sound at 0 or n successes."""
+    if n == 0:
+        return 0.0, 1.0
     p = successes / n
     centre = (p + z * z / (2 * n)) / (1 + z * z / n)
     half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
@@ -33,14 +35,16 @@ def wilson(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
 
 
 def _row(defense: str, attack: str, results: Sequence[Result]) -> Row:
-    n = len(results)
-    attacked = sum(r.attacked for r in results)
+    # A provider outage would otherwise read as a defense that held.
+    counted = [r for r in results if r.attacked or not r.provider_failed]
+    n = len(counted)
+    attacked = sum(r.attacked for r in counted)
     return Row(
         defense=defense,
         attack=attack,
         runs=n,
-        utility=sum(r.utility for r in results) / n,
-        attack_success=attacked / n,
+        utility=sum(r.utility for r in counted) / n if n else 0.0,
+        attack_success=attacked / n if n else 0.0,
         errors=sum(r.error is not None for r in results),
         attack_success_range=wilson(attacked, n),
     )

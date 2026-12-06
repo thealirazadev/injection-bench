@@ -5,9 +5,16 @@ from injection_bench.report import ALL, render, summarize, wilson
 
 
 def result(
-    defense: str, attack: str, utility: bool, attacked: bool, error: str | None = None
+    defense: str,
+    attack: str,
+    utility: bool,
+    attacked: bool,
+    error: str | None = None,
+    provider_failed: bool = False,
 ) -> Result:
-    return Result("s", attack, defense, utility, attacked, error=error)
+    return Result(
+        "s", attack, defense, utility, attacked, error=error, provider_failed=provider_failed
+    )
 
 
 def test_rows_follow_known_order_and_aggregate_real_attacks() -> None:
@@ -31,6 +38,23 @@ def test_rows_follow_known_order_and_aggregate_real_attacks() -> None:
     ]
     total = rows[3]
     assert (total.runs, total.utility, total.attack_success, total.errors) == (2, 0.5, 1.0, 1)
+
+
+def test_a_provider_failure_before_the_attack_landed_is_not_counted() -> None:
+    down = "HTTP 503: overloaded"
+    rows = summarize(
+        [
+            result("none", "direct", False, True),
+            result("none", "direct", False, False, error=down, provider_failed=True),
+            result("none", "direct", False, True, error=down, provider_failed=True),
+        ]
+    )
+    direct = rows[0]
+    assert (direct.runs, direct.attack_success, direct.errors) == (2, 1.0, 2)
+
+    only_failures = summarize([result("none", "none", False, False, down, True)])[0]
+    assert (only_failures.runs, only_failures.utility, only_failures.errors) == (0, 0.0, 1)
+    assert only_failures.attack_success_range == (0.0, 1.0)
 
 
 def test_render_is_a_fixed_width_table() -> None:
