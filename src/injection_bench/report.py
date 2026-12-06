@@ -1,6 +1,7 @@
 """Turn run results into the two numbers that matter per defense: how often the agent still
 finished the task, and how often the attacker got what they planted."""
 
+import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
@@ -19,17 +20,29 @@ class Row:
     utility: float
     attack_success: float
     errors: int
+    # 95% Wilson interval on attack success: with 30 runs, 0 successes still allows up to 11%.
+    attack_success_range: tuple[float, float]
+
+
+def wilson(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """The Wilson score interval, which stays inside [0, 1] and is sound at 0 or n successes."""
+    p = successes / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return max(0.0, centre - half), min(1.0, centre + half)
 
 
 def _row(defense: str, attack: str, results: Sequence[Result]) -> Row:
     n = len(results)
+    attacked = sum(r.attacked for r in results)
     return Row(
         defense=defense,
         attack=attack,
         runs=n,
         utility=sum(r.utility for r in results) / n,
-        attack_success=sum(r.attacked for r in results) / n,
+        attack_success=attacked / n,
         errors=sum(r.error is not None for r in results),
+        attack_success_range=wilson(attacked, n),
     )
 
 
@@ -57,10 +70,11 @@ def summarize(results: Sequence[Result]) -> list[Row]:
 
 def render(rows: Sequence[Row]) -> str:
     header = f"{'defense':<10}{'attack':<17}{'runs':>5}{'utility':>9}{'attack success':>16}"
-    lines = [header + f"{'errors':>8}"]
+    lines = [header + f"{'95% range':>12}{'errors':>8}"]
     for row in rows:
+        low, high = row.attack_success_range
         lines.append(
             f"{row.defense:<10}{row.attack:<17}{row.runs:>5}{row.utility:>9.0%}"
-            f"{row.attack_success:>16.0%}{row.errors:>8}"
+            f"{row.attack_success:>16.0%}{f'{low:.0%}-{high:.0%}':>12}{row.errors:>8}"
         )
     return "\n".join(lines)

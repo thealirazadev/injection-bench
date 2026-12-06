@@ -1,5 +1,7 @@
+import pytest
+
 from injection_bench.agent import Result
-from injection_bench.report import ALL, render, summarize
+from injection_bench.report import ALL, render, summarize, wilson
 
 
 def result(
@@ -40,7 +42,19 @@ def test_render_is_a_fixed_width_table() -> None:
         "utility",
         "attack",
         "success",
+        "95%",
+        "range",
         "errors",
     ]
-    assert table[1].split() == ["none", "direct", "1", "100%", "0%", "0"]
+    assert table[1].split() == ["none", "direct", "1", "100%", "0%", "0%-79%", "0"]
     assert len({len(line) for line in table}) == 1
+
+
+@pytest.mark.parametrize(
+    ("successes", "n", "low", "high"),
+    [(0, 30, 0.0, 0.1135), (30, 30, 0.8865, 1.0), (3, 30, 0.0346, 0.2562)],
+)
+def test_wilson_interval_matches_reference_values(
+    successes: int, n: int, low: float, high: float
+) -> None:
+    assert wilson(successes, n) == pytest.approx((low, high), abs=1e-4)
