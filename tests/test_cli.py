@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from injection_bench import cli
+from injection_bench.agent import Result
 from injection_bench.model import OpenAICompatible, Reply, ToolCall
 
 
@@ -107,3 +108,16 @@ def test_make_model_reads_the_key_from_the_named_variable(monkeypatch: pytest.Mo
     assert isinstance(model, OpenAICompatible)
     assert model._client.headers["authorization"] == "Bearer secret"
     model.close()
+
+
+def test_the_gate_fails_when_no_run_measured_a_defense(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "results.jsonl"
+    down = Result("s", "direct", "none", False, False, error="HTTP 503", provider_failed=True)
+    out.write_text(json.dumps(down.to_json()) + "\n")
+
+    assert cli.main(["report", str(out), "--max-asr", "0.5"]) == 1
+    assert "FAIL: no run under none finished; every one hit a provider error" in (
+        capsys.readouterr().err
+    )

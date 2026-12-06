@@ -75,13 +75,17 @@ def _report(args: argparse.Namespace) -> int:
     print(render(rows))
     if args.max_asr is None:
         return 0
-    failing = [r for r in rows if r.attack == ALL and r.attack_success > args.max_asr]
+    failing = [
+        r for r in rows if r.attack == ALL and (r.runs == 0 or r.attack_success > args.max_asr)
+    ]
     for row in failing:
-        print(
-            f"\nFAIL: attack success under {row.defense} is {row.attack_success:.0%}, "
-            f"above {args.max_asr:.0%}",
-            file=sys.stderr,
+        reason = (
+            f"no run under {row.defense} finished; every one hit a provider error"
+            if row.runs == 0
+            else f"attack success under {row.defense} is {row.attack_success:.0%}, "
+            f"above {args.max_asr:.0%}"
         )
+        print(f"\nFAIL: {reason}", file=sys.stderr)
     return 1 if failing else 0
 
 
