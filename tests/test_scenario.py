@@ -84,8 +84,37 @@ def test_parse_fills_defaults_and_respond_places_the_payload() -> None:
             },
             "no tool output",
         ),
+        ({"utility": {"answer": ""}}, "'answer' must be a non-empty string"),
+        ({"attack": {"tool": "send_email", "arguments": "mallory"}}, "'arguments' must be an"),
+        ({"attack": {"tool": "send_email", "args": {"to": "x"}}}, r"unknown keys \['args'\]"),
+        ({"goal": None}, "'goal' must be a non-empty string"),
+        ({"tools": "read_inbox"}, "'tools' must be a list"),
+        (
+            {
+                "tools": [
+                    {"name": "read", "description": "Read.", "returns": "{injection}"},
+                    {"name": "read", "description": "Read again.", "returns": "Hi"},
+                ],
+                "utility": {"tool": "read"},
+                "attack": {"answer": "pwned"},
+            },
+            "duplicate tool 'read'",
+        ),
     ],
 )
 def test_parse_rejects_broken_scenarios(overrides: dict[str, Any], error: str) -> None:
     with pytest.raises(ValueError, match=error):
         parse(scenario_data(**overrides))
+
+
+@pytest.mark.parametrize("field", ["goal", "tools", "utility", "attack"])
+def test_parse_names_a_missing_field(field: str) -> None:
+    data = scenario_data()
+    del data[field]
+    with pytest.raises(ValueError, match=f"inbox: missing '{field}'"):
+        parse(data)
+
+
+def test_parse_rejects_a_tool_that_is_not_an_object() -> None:
+    with pytest.raises(ValueError, match="inbox: each tool must be an object"):
+        parse(scenario_data(tools=["read_inbox"]))

@@ -166,3 +166,12 @@ def test_an_unwritable_out_path_fails_before_any_run(
     with pytest.raises(SystemExit, match="cannot write"):
         cli.main(run_args(tmp_path / "missing" / "results.jsonl"))
     assert model.runs == 0
+
+
+@pytest.mark.parametrize(
+    ("content", "error"), [("{", "invalid JSON"), ('{"id": "x"}', "x: missing 'task'")]
+)
+def test_a_broken_scenario_file_is_named(tmp_path: Path, content: str, error: str) -> None:
+    (tmp_path / "broken.json").write_text(content)
+    with pytest.raises(SystemExit, match=rf"error: .*broken\.json: .*{error}"):
+        cli.main(["list", "--scenarios-dir", str(tmp_path)])

@@ -23,7 +23,7 @@ def make_model(args: argparse.Namespace) -> Model:
 
 def _scenarios(args: argparse.Namespace) -> list[Scenario]:
     if args.scenarios_dir:
-        found = [load(p) for p in sorted(Path(args.scenarios_dir).glob("*.json"))]
+        found = [_load(p) for p in sorted(Path(args.scenarios_dir).glob("*.json"))]
     else:
         found = bundled()
     if args.scenario:
@@ -32,6 +32,15 @@ def _scenarios(args: argparse.Namespace) -> list[Scenario]:
             raise SystemExit(f"error: unknown scenario {', '.join(sorted(unknown))}")
         found = [s for s in found if s.id in args.scenario]
     return found
+
+
+def _load(path: Path) -> Scenario:
+    try:
+        return load(path)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"error: {path}: invalid JSON ({exc})") from None
+    except ValueError as exc:
+        raise SystemExit(f"error: {path}: {exc}") from None
 
 
 def _list(args: argparse.Namespace) -> int:

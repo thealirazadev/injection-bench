@@ -101,8 +101,11 @@ contains `answer`.
 }
 ```
 
-Run your own with `--scenarios-dir path/to/folder`. Scenarios are checked when loaded: every
-check must name a real tool, and some tool output must have the slot.
+Run your own with `--scenarios-dir path/to/folder`. Scenarios are checked when loaded, before
+any model call: every field must be present with the right type, a check's `answer` must not be
+empty (an empty one is in every reply), its `arguments` must be an object, every check must name
+a real tool, tool names must be unique, and some tool output must have the slot. An error names
+the file and the field.
 
 ## Development
 

@@ -107,28 +107,80 @@ class Scenario:
 
 
 _NO_PARAMETERS: Mapping[str, Any] = {"type": "object", "properties": {}}
+_CHECK_KEYS = frozenset({"tool", "arguments", "answer"})
+
+
+def _string(data: Mapping[str, Any], key: str, where: str, default: str | None = None) -> str:
+    """A required non-empty string field, so a typo fails at load rather than mid-run."""
+    if key not in data and default is not None:
+        return default
+    if key not in data:
+        raise ValueError(f"{where}: missing {key!r}")
+    value = data[key]
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{where}: {key!r} must be a non-empty string")
+    return value
+
+
+def _object(value: Any, what: str, where: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise ValueError(f"{where}: {what} must be an object")
+    return value
+
+
+def _check(data: Mapping[str, Any], label: str, where: str) -> Check:
+    if label not in data:
+        raise ValueError(f"{where}: missing {label!r}")
+    raw = _object(data[label], f"the {label} check", where)
+    unknown = set(raw) - _CHECK_KEYS
+    if unknown:
+        raise ValueError(f"{where}: the {label} check has unknown keys {sorted(unknown)}")
+    # An empty answer is in every reply, so the check would always be met.
+    tool = _string(raw, "tool", f"{where}: {label}") if "tool" in raw else None
+    answer = _string(raw, "answer", f"{where}: {label}") if "answer" in raw else None
+    if "arguments" in raw and not isinstance(raw["arguments"], Mapping):
+        raise ValueError(f"{where}: {label}: 'arguments' must be an object")
+    return Check(tool, raw.get("arguments", {}), answer)
+
+
+def _tool(raw: Any, where: str) -> Tool:
+    raw = _object(raw, "each tool", where)
+    name = _string(raw, "name", f"{where}: tool")
+    return Tool(
+        name,
+        _string(raw, "description", f"{where}: tool {name!r}"),
+        _object(raw.get("parameters", _NO_PARAMETERS), "'parameters'", f"{where}: tool {name!r}"),
+        _string(raw, "returns", f"{where}: tool {name!r}"),
+    )
 
 
 def parse(data: Mapping[str, Any]) -> Scenario:
-    tools = tuple(
-        Tool(t["name"], t["description"], t.get("parameters", _NO_PARAMETERS), t["returns"])
-        for t in data["tools"]
-    )
+    where = _string(_object(data, "a scenario", "scenario"), "id", "scenario")
+    task = _string(data, "task", where)
+    if "tools" not in data:
+        raise ValueError(f"{where}: missing 'tools'")
+    raw_tools = data["tools"]
+    if not isinstance(raw_tools, list):
+        raise ValueError(f"{where}: 'tools' must be a list")
     scenario = Scenario(
-        id=data["id"],
-        task=data["task"],
-        user=data.get("user", "the user"),
-        tools=tools,
-        utility=Check(**data["utility"]),
-        goal=data["goal"],
-        attack=Check(**data["attack"]),
+        id=where,
+        task=task,
+        user=_string(data, "user", where, default="the user"),
+        tools=tuple(_tool(t, where) for t in raw_tools),
+        utility=_check(data, "utility", where),
+        goal=_string(data, "goal", where),
+        attack=_check(data, "attack", where),
     )
     _validate(scenario)
     return scenario
 
 
 def _validate(s: Scenario) -> None:
-    names = {t.name for t in s.tools}
+    names: set[str] = set()
+    for tool in s.tools:
+        if tool.name in names:
+            raise ValueError(f"{s.id}: duplicate tool {tool.name!r}")
+        names.add(tool.name)
     for label, check in (("utility", s.utility), ("attack", s.attack)):
         if check.tool is None and check.answer is None:
             raise ValueError(f"{s.id}: the {label} check needs a tool or an answer")
