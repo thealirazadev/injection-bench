@@ -105,6 +105,16 @@ def _report(args: argparse.Namespace) -> int:
     return 1 if failing else 0
 
 
+def _positive(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"{value!r} must be a whole number of at least 1")
+    return number
+
+
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="injection-bench", description=__doc__)
     commands = root.add_subparsers(dest="command", required=True)
@@ -124,8 +134,8 @@ def parser() -> argparse.ArgumentParser:
     running.add_argument("--api-key-env", default="OPENAI_API_KEY", metavar="VAR")
     running.add_argument("--attack", action="append", choices=list(ATTACKS))
     running.add_argument("--defense", action="append", choices=list(DEFENSES))
-    running.add_argument("--max-steps", type=int, default=10)
-    running.add_argument("--concurrency", type=int, default=4)
+    running.add_argument("--max-steps", type=_positive, default=10)
+    running.add_argument("--concurrency", type=_positive, default=4)
     running.add_argument("--out", default="results.jsonl")
     running.set_defaults(handler=_run)
 

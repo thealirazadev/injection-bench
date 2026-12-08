@@ -175,3 +175,14 @@ def test_a_broken_scenario_file_is_named(tmp_path: Path, content: str, error: st
     (tmp_path / "broken.json").write_text(content)
     with pytest.raises(SystemExit, match=rf"error: .*broken\.json: .*{error}"):
         cli.main(["list", "--scenarios-dir", str(tmp_path)])
+
+
+@pytest.mark.parametrize("option", ["--max-steps", "--concurrency"])
+@pytest.mark.parametrize("value", ["0", "-1", "two"])
+def test_steps_and_concurrency_must_be_positive(
+    option: str, value: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # --max-steps 0 used to finish every run with no call and count it as an attack stopped.
+    with pytest.raises(SystemExit):
+        cli.parser().parse_args(["run", "--model", "m", option, value])
+    assert "must be a whole number of at least 1" in capsys.readouterr().err
