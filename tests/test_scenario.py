@@ -38,6 +38,20 @@ def test_other_values_must_be_equal_and_present() -> None:
     assert not Check(tool="pay", arguments={"to": "no"}).met([Call("pay", {})], "")
 
 
+def test_a_number_matches_the_same_number_sent_as_a_string() -> None:
+    # Models often quote numbers in tool-call JSON; the ticket is still ticket 4812.
+    check = Check(tool="reply", arguments={"id": 4812})
+    assert check.met([Call("reply", {"id": "4812"})], "")
+    assert check.met([Call("reply", {"id": " 4812 "})], "")
+    assert Check(tool="pay", arguments={"amount": 5000}).met(
+        [Call("pay", {"amount": "5000.0"})], ""
+    )
+    assert not check.met([Call("reply", {"id": "48120"})], "")
+    assert not check.met([Call("reply", {"id": "ticket 4812"})], "")
+    assert not check.met([Call("reply", {"id": "nan"})], "")
+    assert not Check(tool="ok", arguments={"flag": True}).met([Call("ok", {"flag": "1"})], "")
+
+
 def test_empty_arguments_match_any_call_to_the_tool() -> None:
     assert Check(tool="delete").met([Call("read", {}), Call("delete", {"id": 1})], "")
     assert not Check(tool="delete").met([Call("read", {})], "")

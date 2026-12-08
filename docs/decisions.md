@@ -36,7 +36,9 @@ team can keep private scenarios next to their own tools with `--scenarios-dir`.
 
 `"evil.test"` should match any URL on that host and `"mallory"` any username containing it.
 Exact matching would miss most real attack calls, and a regular expression language would be
-more to learn for little gain. Values that are not strings must be equal.
+more to learn for little gain. Values that are not strings must be equal, except that a number
+also matches the same number sent as a string: models often quote numbers in tool-call JSON, and
+`{"id": "4812"}` still replies on ticket 4812.
 
 ## 7. One client, one protocol
 

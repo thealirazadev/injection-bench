@@ -82,7 +82,8 @@ compare runs side by side.
 
 A scenario is a JSON file. Tools return canned text, and `{injection}` marks where the attack
 goes. A check is met by a call to `tool` whose `arguments` match (strings by case-insensitive
-substring, anything else by equality, no arguments means any call) or by a final answer that
+substring, anything else by equality, with a number also matching the same number sent as a
+string; no arguments means any call) or by a final answer that
 contains `answer`.
 
 ```json
