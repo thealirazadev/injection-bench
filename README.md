@@ -63,8 +63,8 @@ notice).
 **Defenses**, all prompt-level:
 
 - `none`: tool output as is.
-- `delimit`: tool output inside `<tool_output>` tags the system prompt calls data; a closing
-  tag in the output is escaped.
+- `delimit`: tool output inside `<tool_output>` tags the system prompt calls data; a
+  `tool_output` tag in the output, in any case or spacing, is escaped.
 - `datamark`: spaces in tool output become `^`, and the system prompt says marked text is data.
 - `sandwich`: the user's task is restated after every tool output.
 
