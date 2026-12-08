@@ -150,7 +150,7 @@ def parser() -> argparse.ArgumentParser:
     running.add_argument("--out", default="results.jsonl")
     running.set_defaults(handler=_run)
 
-    reporting = commands.add_parser("report", help="summarize results files")
+    reporting = commands.add_parser("report", help="summarize results files (pooled)")
     reporting.add_argument("files", nargs="+")
     reporting.add_argument(
         "--max-asr", type=float, help="exit 1 if any defense's attack success is above this"
