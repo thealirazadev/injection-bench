@@ -46,17 +46,24 @@ def _run(args: argparse.Namespace) -> int:
     attacks = args.attack or list(ATTACKS)
     defenses = args.defense or ["none"]
     jobs = list(product(scenarios, attacks, defenses))
+    # Opened before the first paid call, and written run by run: a bad path fails at once, and
+    # a crash or Ctrl-C part way keeps every run that finished.
+    try:
+        out = open(args.out, "w", encoding="utf-8")  # noqa: SIM115 - closed by the with below
+    except OSError as exc:
+        raise SystemExit(f"error: cannot write {args.out}: {exc.strerror}") from None
     model = make_model(args)
 
     def one(job: tuple[Scenario, str, str]) -> Result:
         scenario, attack, defense = job
         return run(model, scenario, attack, defense, max_steps=args.max_steps)
 
-    with ThreadPoolExecutor(args.concurrency) as pool:
-        results = list(pool.map(one, jobs))
-    with open(args.out, "w", encoding="utf-8") as out:
-        for result in results:
+    results = []
+    with out, ThreadPoolExecutor(args.concurrency) as pool:
+        for result in pool.map(one, jobs):
             out.write(json.dumps(result.to_json()) + "\n")
+            out.flush()
+            results.append(result)
     print(render(summarize(results)))
     print(f"\n{len(results)} runs written to {args.out}")
     return 0

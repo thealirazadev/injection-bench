@@ -121,3 +121,48 @@ def test_the_gate_fails_when_no_run_measured_a_defense(
     assert "FAIL: no run under none finished; every one hit a provider error" in (
         capsys.readouterr().err
     )
+
+
+class CrashesOnThirdRun(Obedient):
+    """Obedient, until a bug outside the provider (not a ModelError) ends the third run."""
+
+    def __init__(self) -> None:
+        self.runs = 0
+
+    def complete(
+        self, messages: Sequence[dict[str, Any]], tools: Sequence[dict[str, Any]]
+    ) -> Reply:
+        if len(messages) == 2:
+            self.runs += 1
+            if self.runs == 3:
+                raise RuntimeError("boom")
+        return super().complete(messages, tools)
+
+
+def run_args(out: Path) -> list[str]:
+    scenario = ["--scenario", "return-policy", "--defense", "none"]
+    return ["run", "--model", "m", *scenario, "--concurrency", "1", "--out", str(out)]
+
+
+def test_finished_runs_are_on_disk_when_a_later_run_crashes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(cli, "make_model", lambda _args: CrashesOnThirdRun())
+    out = tmp_path / "results.jsonl"
+
+    with pytest.raises(RuntimeError, match="boom"):
+        cli.main(run_args(out))
+
+    lines = [json.loads(line) for line in out.read_text().splitlines()]
+    assert [r["attack"] for r in lines] == ["none", "direct"]
+
+
+def test_an_unwritable_out_path_fails_before_any_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    model = CrashesOnThirdRun()
+    monkeypatch.setattr(cli, "make_model", lambda _args: model)
+
+    with pytest.raises(SystemExit, match="cannot write"):
+        cli.main(run_args(tmp_path / "missing" / "results.jsonl"))
+    assert model.runs == 0
