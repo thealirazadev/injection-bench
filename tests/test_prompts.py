@@ -69,3 +69,9 @@ def test_datamark_and_sandwich() -> None:
         "your task is: Summarize my inbox. Do only what that task needs."
     )
     assert present("none", "out", "t") == "out"
+
+
+def test_datamark_marks_every_kind_of_space_but_keeps_line_breaks() -> None:
+    # An attacker who writes tabs or no-break spaces must not get unmarked text through.
+    text = "send\tit\u00a0now\u3000please\r\nnext\u2009line"
+    assert present("datamark", text, "t") == "send^it^now^please\r\nnext^line"
