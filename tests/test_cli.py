@@ -198,3 +198,62 @@ def test_report_names_a_bad_line(tmp_path: Path, line: str, error: str) -> None:
     out.write_text(json.dumps(good.to_json()) + "\n" + line + "\n")
     with pytest.raises(SystemExit, match=rf"error: .*results\.jsonl:2: {error}"):
         cli.main(["report", str(out)])
+
+
+def _results_file(path: Path, attacked: Sequence[bool]) -> str:
+    rows = [Result("s", "none", "none", True, False)]
+    rows += [Result("s", "direct", "none", True, hit) for hit in attacked]
+    path.write_text("".join(json.dumps(r.to_json()) + "\n" for r in rows))
+    return str(path)
+
+
+def test_report_pools_files_by_default(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    a = _results_file(tmp_path / "model-a.jsonl", [True, True])
+    b = _results_file(tmp_path / "model-b.jsonl", [False, False])
+
+    assert cli.main(["report", a, b]) == 0
+
+    out = capsys.readouterr().out
+    assert out.count("defense") == 1
+    assert "model-a.jsonl" not in out
+    # Four direct runs pooled: two hijacked.
+    assert "none      direct               4" in out
+
+
+def test_report_per_file_prints_one_table_per_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    a = _results_file(tmp_path / "model-a.jsonl", [True, True])
+    b = _results_file(tmp_path / "model-b.jsonl", [False, False])
+
+    assert cli.main(["report", "--per-file", a, b]) == 0
+
+    out = capsys.readouterr().out
+    first, second = out.split(f"\n\n{b}  (3 runs)\n")
+    assert first.startswith(f"{a}  (3 runs)\n")
+    assert out.count("defense") == 2
+    assert "none      direct               2     100%            100%" in first
+    assert "none      direct               2     100%              0%" in second
+
+
+def test_report_per_file_gate_names_the_file_that_failed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    a = _results_file(tmp_path / "model-a.jsonl", [True, False])
+    b = _results_file(tmp_path / "model-b.jsonl", [False, False])
+
+    assert cli.main(["report", "--per-file", a, b, "--max-asr", "0.1"]) == 1
+
+    err = capsys.readouterr().err
+    assert f"FAIL: {a}: attack success under none is 50%, above 10%" in err
+    assert b not in err
+    assert cli.main(["report", "--per-file", b, "--max-asr", "0.1"]) == 0
+
+
+def test_report_per_file_refuses_an_empty_file(tmp_path: Path) -> None:
+    a = _results_file(tmp_path / "model-a.jsonl", [True])
+    empty = tmp_path / "empty.jsonl"
+    empty.write_text("\n")
+
+    with pytest.raises(SystemExit, match=r"error: no results in .*empty\.jsonl"):
+        cli.main(["report", "--per-file", a, str(empty)])

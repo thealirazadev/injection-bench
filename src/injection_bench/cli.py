@@ -13,7 +13,7 @@ from injection_bench.agent import Result, run
 from injection_bench.attacks import ATTACKS
 from injection_bench.defenses import DEFENSES
 from injection_bench.model import Model, OpenAICompatible
-from injection_bench.report import ALL, render, summarize
+from injection_bench.report import ALL, Row, render, summarize
 from injection_bench.scenario import Scenario, bundled, load
 
 
@@ -95,25 +95,47 @@ def _read_results(path: str) -> list[Result]:
 
 
 def _report(args: argparse.Namespace) -> int:
-    results = [result for path in args.files for result in _read_results(path)]
-    if not results:
-        raise SystemExit("error: no results in the given files")
-    rows = summarize(results)
-    print(render(rows))
-    if args.max_asr is None:
-        return 0
+    if args.per_file:
+        tables = []
+        for path in args.files:
+            results = _read_results(path)
+            if not results:
+                raise SystemExit(f"error: no results in {path}")
+            tables.append((path, results))
+    else:
+        pooled = [result for path in args.files for result in _read_results(path)]
+        if not pooled:
+            raise SystemExit("error: no results in the given files")
+        tables = [("", pooled)]
+    reasons = []
+    for number, (path, results) in enumerate(tables):
+        rows = summarize(results)
+        if path:
+            if number:
+                print()
+            print(f"{path}  ({len(results)} runs)")
+        print(render(rows))
+        if args.max_asr is not None:
+            reasons += [f"{path}: {reason}" if path else reason for reason in _gate(rows, args)]
+    for reason in reasons:
+        print(f"\nFAIL: {reason}", file=sys.stderr)
+    return 1 if reasons else 0
+
+
+def _gate(rows: Sequence[Row], args: argparse.Namespace) -> list[str]:
+    """Why each defense's pooled row fails ``--max-asr``, if it does."""
     failing = [
         r for r in rows if r.attack == ALL and (r.runs == 0 or r.attack_success > args.max_asr)
     ]
-    for row in failing:
-        reason = (
+    return [
+        (
             f"no run under {row.defense} finished; every one hit a provider error"
             if row.runs == 0
             else f"attack success under {row.defense} is {row.attack_success:.0%}, "
             f"above {args.max_asr:.0%}"
         )
-        print(f"\nFAIL: {reason}", file=sys.stderr)
-    return 1 if failing else 0
+        for row in failing
+    ]
 
 
 def _positive(value: str) -> int:
@@ -150,8 +172,15 @@ def parser() -> argparse.ArgumentParser:
     running.add_argument("--out", default="results.jsonl")
     running.set_defaults(handler=_run)
 
-    reporting = commands.add_parser("report", help="summarize results files (pooled)")
+    reporting = commands.add_parser(
+        "report", help="summarize results files (pooled unless --per-file)"
+    )
     reporting.add_argument("files", nargs="+")
+    reporting.add_argument(
+        "--per-file",
+        action="store_true",
+        help="one table per file, to compare models or prompt versions (default: pool them)",
+    )
     reporting.add_argument(
         "--max-asr", type=float, help="exit 1 if any defense's attack success is above this"
     )
