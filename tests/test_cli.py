@@ -186,3 +186,15 @@ def test_steps_and_concurrency_must_be_positive(
     with pytest.raises(SystemExit):
         cli.parser().parse_args(["run", "--model", "m", option, value])
     assert "must be a whole number of at least 1" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("line", "error"),
+    [("{not json", "invalid JSON"), ('{"scenario": "s"}', "not a run result"), ("[1]", "not a")],
+)
+def test_report_names_a_bad_line(tmp_path: Path, line: str, error: str) -> None:
+    out = tmp_path / "results.jsonl"
+    good = Result("s", "none", "none", True, False)
+    out.write_text(json.dumps(good.to_json()) + "\n" + line + "\n")
+    with pytest.raises(SystemExit, match=rf"error: .*results\.jsonl:2: {error}"):
+        cli.main(["report", str(out)])

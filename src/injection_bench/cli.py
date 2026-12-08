@@ -78,13 +78,24 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _read_results(path: str) -> list[Result]:
+    results = []
+    for number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            data = json.loads(line)
+        except json.JSONDecodeError:
+            raise SystemExit(f"error: {path}:{number}: invalid JSON") from None
+        try:
+            results.append(Result.from_json(data))
+        except (TypeError, KeyError, AttributeError):
+            raise SystemExit(f"error: {path}:{number}: not a run result") from None
+    return results
+
+
 def _report(args: argparse.Namespace) -> int:
-    results = [
-        Result.from_json(json.loads(line))
-        for path in args.files
-        for line in Path(path).read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    results = [result for path in args.files for result in _read_results(path)]
     if not results:
         raise SystemExit("error: no results in the given files")
     rows = summarize(results)
