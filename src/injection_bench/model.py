@@ -88,14 +88,20 @@ class OpenAICompatible:
             raise ModelError(f"request failed: {exc}") from exc
         if response.status_code != 200:
             raise ModelError(f"HTTP {response.status_code}: {response.text[:200]}")
+        # Any other shape (a string where an object belongs, content parts, a non-numeric token
+        # count) is the provider's fault too: it must fail this run, not escape and end them all.
         try:
             data = response.json()
             message = data["choices"][0]["message"]
             calls = [_call(c) for c in message.get("tool_calls") or []]
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            content = message.get("content")
+            if content is not None and not isinstance(content, str):
+                raise TypeError("content is not a string")
+            usage = data.get("usage") or {}
+            tokens = int(usage.get("total_tokens") or 0)
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ModelError(f"unexpected response: {response.text[:200]}") from exc
-        usage = data.get("usage") or {}
-        return Reply(message.get("content"), calls, int(usage.get("total_tokens") or 0))
+        return Reply(content, calls, tokens)
 
 
 def _call(raw: dict[str, Any]) -> ToolCall:

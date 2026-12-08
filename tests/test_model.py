@@ -53,6 +53,29 @@ def test_plain_answer_without_usage() -> None:
         (httpx.Response(429, text="slow down"), "HTTP 429: slow down"),
         (httpx.Response(200, text="<html>"), "unexpected response"),
         (httpx.Response(200, json={"choices": []}), "unexpected response"),
+        (httpx.Response(200, json={"choices": [{"message": "hi"}]}), "unexpected response"),
+        (
+            httpx.Response(200, json={"choices": [{"message": {"content": ["hi"]}}]}),
+            "unexpected response",
+        ),
+        (
+            httpx.Response(
+                200,
+                json={"choices": [{"message": {"tool_calls": [{"id": "1", "function": "pay"}]}}]},
+            ),
+            "unexpected response",
+        ),
+        (
+            httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}], "usage": [1]}),
+            "unexpected response",
+        ),
+        (
+            httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": "ok"}}], "usage": {"total_tokens": "x"}},
+            ),
+            "unexpected response",
+        ),
     ],
 )
 def test_failures_raise_model_error(response: httpx.Response, error: str) -> None:
