@@ -65,8 +65,11 @@ notice).
 - `none`: tool output as is.
 - `delimit`: tool output inside `<tool_output>` tags the system prompt calls data; a
   `tool_output` tag in the output, in any case or spacing, is escaped.
-- `datamark`: spaces in tool output (tabs and Unicode spaces too, not line breaks) become `^`,
-  and the system prompt says marked text is data.
+- `datamark`: spaces in tool output (tabs and Unicode spaces too) become `^`, words separated
+  only by line breaks get a `^` before the break (the lines themselves stay), and the system
+  prompt says marked text is data. Line breaks were left unmarked before 2026-12-08, so text
+  written one word per line got through unmarked; `datamark` results from before then were
+  measured with that gap and are not directly comparable.
 - `sandwich`: the user's task is restated after every tool output.
 
 ## Gate a model or prompt change in CI
