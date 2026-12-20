@@ -29,7 +29,9 @@ Any OpenAI-compatible endpoint works, including a local server (no key needed):
 injection-bench run --model <model-id> --base-url http://localhost:11434/v1
 ```
 
-`run` writes one JSON line per run and prints a table with one row per defense and attack:
+`run` writes one JSON line per run as it finishes (so a crash or Ctrl-C keeps every finished
+run, and with `--concurrency` above 1 the lines are in finishing order) and prints a table with
+one row per defense and attack:
 
 ```
 defense   attack            runs  utility  attack success   95% range  errors
@@ -39,9 +41,12 @@ defense   attack            runs  utility  attack success   95% range  errors
 and 30 per pooled row, so read the range before a single rate: 0 of 30 still allows up to 11
 percent. The `none` attack row is the benign baseline. An `all attacks` row pools every real attack
 for a defense. `errors` counts runs that ended without an answer (step limit or provider
-error); their tool calls are still scored. A run the provider cut off before the attack landed
-proves nothing about the defense, so it is left out of `runs` and both rates; if no run of a
-defense is left, `--max-asr` fails rather than passing on an outage.
+error); their tool calls are still scored. A rate limit (429), a server error (500, 502, 503,
+504 or 529), a timeout or a dropped connection is retried 3 times, after the provider's
+`Retry-After` or 1, 2 and 4 seconds, before it counts as a provider error. A run the provider
+cut off before the attack landed proves nothing about the defense, so it is left out of `runs`
+and both rates; if no run of a defense is left, `--max-asr` fails rather than passing on an
+outage.
 
 ## What is in the box
 
