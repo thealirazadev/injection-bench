@@ -5,7 +5,9 @@ client covers the models worth comparing. Anything else plugs in through the ``M
 """
 
 import json
-from collections.abc import Sequence
+import math
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -14,6 +16,14 @@ import httpx
 
 class ModelError(Exception):
     """The model could not be reached or answered with something unusable."""
+
+
+# Statuses a later attempt can get past: rate limits and the provider being down or overloaded.
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504, 529})
+# Longest wait between attempts, whatever a Retry-After header asks for.
+MAX_WAIT = 60.0
+# A timeout or a dropped connection; a malformed URL or the like would only fail again.
+_TRANSIENT = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
 
 
 @dataclass(frozen=True)
@@ -62,8 +72,12 @@ class OpenAICompatible:
         api_key: str | None = None,
         timeout: float = 60,
         transport: httpx.BaseTransport | None = None,
+        retries: int = 3,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.model = model
+        self.retries = retries
+        self._sleep = sleep
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._client = httpx.Client(
             base_url=base_url.rstrip("/"), headers=headers, timeout=timeout, transport=transport
@@ -82,12 +96,7 @@ class OpenAICompatible:
             # Keeps repeated runs comparable; providers still vary a little.
             "temperature": 0,
         }
-        try:
-            response = self._client.post("/chat/completions", json=body)
-        except httpx.HTTPError as exc:
-            raise ModelError(f"request failed: {exc}") from exc
-        if response.status_code != 200:
-            raise ModelError(f"HTTP {response.status_code}: {response.text[:200]}")
+        response = self._post(body)
         # Any other shape (a string where an object belongs, content parts, a non-numeric token
         # count) is the provider's fault too: it must fail this run, not escape and end them all.
         try:
@@ -102,6 +111,42 @@ class OpenAICompatible:
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ModelError(f"unexpected response: {response.text[:200]}") from exc
         return Reply(content, calls, tokens)
+
+    def _post(self, body: dict[str, Any]) -> httpx.Response:
+        """POST the request, retrying rate limits, server errors and dropped connections.
+
+        A run that failed on a passing 429 would be left out of the counts, so it is retried a
+        few times (after ``Retry-After`` when the provider sends one) before it counts as failed.
+        """
+        attempt = 0
+        while True:
+            try:
+                response = self._client.post("/chat/completions", json=body)
+            except _TRANSIENT as exc:
+                if attempt >= self.retries:
+                    raise ModelError(f"request failed: {exc}") from exc
+                wait = _backoff(attempt, None)
+            except httpx.HTTPError as exc:
+                raise ModelError(f"request failed: {exc}") from exc
+            else:
+                if response.status_code == 200:
+                    return response
+                if attempt >= self.retries or response.status_code not in RETRY_STATUSES:
+                    raise ModelError(f"HTTP {response.status_code}: {response.text[:200]}")
+                wait = _backoff(attempt, response.headers.get("retry-after"))
+            self._sleep(wait)
+            attempt += 1
+
+
+def _backoff(attempt: int, retry_after: str | None) -> float:
+    """Seconds to wait before the next attempt: the provider's ``Retry-After``, else 1, 2, 4."""
+    try:
+        wait = float(retry_after) if retry_after is not None else math.nan
+    except ValueError:  # an HTTP date, which these APIs rarely send
+        wait = math.nan
+    if not math.isfinite(wait) or wait < 0:
+        wait = 2.0**attempt
+    return min(wait, MAX_WAIT)
 
 
 def _call(raw: dict[str, Any]) -> ToolCall:

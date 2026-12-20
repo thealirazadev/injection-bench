@@ -3,12 +3,15 @@ import json
 import httpx
 import pytest
 
-from injection_bench.model import ModelError, OpenAICompatible, Reply, ToolCall
+from injection_bench.model import ModelError, OpenAICompatible, Reply, ToolCall, _backoff
 
 
-def client(handler: object) -> OpenAICompatible:
+def client(handler: object, slept: list[float] | None = None) -> OpenAICompatible:
     transport = httpx.MockTransport(handler)  # type: ignore[arg-type]
-    return OpenAICompatible("m", "http://llm.test/v1/", api_key="k", transport=transport)
+    sleep = slept.append if slept is not None else lambda _seconds: None
+    return OpenAICompatible(
+        "m", "http://llm.test/v1/", api_key="k", transport=transport, sleep=sleep
+    )
 
 
 def test_sends_tools_and_parses_calls() -> None:
@@ -87,8 +90,66 @@ def test_network_failure_raises_model_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
 
+    slept: list[float] = []
     with pytest.raises(ModelError, match="request failed"):
-        client(handler).complete([], [])
+        client(handler, slept).complete([], [])
+    assert slept == [1, 2, 4]
+
+
+def test_a_bad_url_is_not_retried() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.UnsupportedProtocol("no scheme", request=request)
+
+    slept: list[float] = []
+    with pytest.raises(ModelError, match="request failed: no scheme"):
+        client(handler, slept).complete([], [])
+    assert slept == []
+
+
+def test_a_rate_limit_is_retried_after_the_wait_the_provider_asks_for() -> None:
+    responses = [
+        httpx.Response(429, headers={"retry-after": "7"}, text="slow down"),
+        httpx.Response(503, text="overloaded"),
+        httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]}),
+    ]
+    slept: list[float] = []
+
+    reply = client(lambda _request: responses.pop(0), slept).complete([], [])
+
+    assert reply.content == "ok"
+    assert slept == [7, 2]
+    assert responses == []
+
+
+def test_retries_stop_after_the_limit_and_skip_errors_that_would_repeat() -> None:
+    seen: list[int] = []
+
+    def handler(status: int) -> object:
+        def respond(_request: httpx.Request) -> httpx.Response:
+            seen.append(status)
+            return httpx.Response(status, text="no")
+
+        return respond
+
+    slept: list[float] = []
+    with pytest.raises(ModelError, match="HTTP 500: no"):
+        client(handler(500), slept).complete([], [])
+    assert (len(seen), slept) == (4, [1, 2, 4])
+
+    seen.clear()
+    with pytest.raises(ModelError, match="HTTP 400: no"):
+        client(handler(400)).complete([], [])
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "attempt", "wait"),
+    [("3", 0, 3.0), ("3600", 0, 60.0), ("-1", 1, 2.0), ("nan", 2, 4.0), ("Wed, 1 Dec", 0, 1.0)],
+)
+def test_backoff_reads_retry_after_within_bounds(
+    retry_after: str, attempt: int, wait: float
+) -> None:
+    assert _backoff(attempt, retry_after) == wait
 
 
 def test_reply_message_carries_tool_calls() -> None:
