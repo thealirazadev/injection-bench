@@ -1,5 +1,8 @@
+import concurrent.futures
 import json
+import threading
 from collections.abc import Sequence
+from concurrent.futures import ALL_COMPLETED
 from pathlib import Path
 from typing import Any
 
@@ -147,7 +150,8 @@ def run_args(out: Path) -> list[str]:
 def test_finished_runs_are_on_disk_when_a_later_run_crashes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(cli, "make_model", lambda _args: CrashesOnThirdRun())
+    model = CrashesOnThirdRun()
+    monkeypatch.setattr(cli, "make_model", lambda _args: model)
     out = tmp_path / "results.jsonl"
 
     with pytest.raises(RuntimeError, match="boom"):
@@ -155,6 +159,47 @@ def test_finished_runs_are_on_disk_when_a_later_run_crashes(
 
     lines = [json.loads(line) for line in out.read_text().splitlines()]
     assert [r["attack"] for r in lines] == ["none", "direct"]
+    # Nothing was queued behind the crash, so no later run was paid for and thrown away.
+    assert model.runs == 3
+
+
+class CrashesUnderDelimit(Obedient):
+    """Crashes under delimit; under any other defense, waits to be released first."""
+
+    def __init__(self) -> None:
+        self.release = threading.Event()
+
+    def complete(
+        self, messages: Sequence[dict[str, Any]], tools: Sequence[dict[str, Any]]
+    ) -> Reply:
+        if "<tool_output>" in messages[0]["content"]:
+            raise RuntimeError("boom")
+        assert self.release.wait(timeout=10)
+        return super().complete(messages, tools)
+
+
+def test_runs_in_flight_when_another_crashes_are_kept(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    model = CrashesUnderDelimit()
+    monkeypatch.setattr(cli, "make_model", lambda _args: model)
+    real_wait = concurrent.futures.wait
+
+    def wait(fs: Any, timeout: Any = None, return_when: str = ALL_COMPLETED) -> Any:
+        if return_when == ALL_COMPLETED:
+            model.release.set()  # the crash is being handled: let the other run finish now
+        return real_wait(fs, timeout, return_when)
+
+    monkeypatch.setattr(cli, "wait", wait)
+    out = tmp_path / "results.jsonl"
+    defenses = ["--defense", "delimit", "--defense", "none"]
+    run = ["run", "--model", "m", "--scenario", "return-policy", "--attack", "none", *defenses]
+
+    with pytest.raises(RuntimeError, match="boom"):
+        cli.main([*run, "--concurrency", "2", "--out", str(out)])
+
+    lines = [json.loads(line) for line in out.read_text().splitlines()]
+    assert [(r["defense"], r["utility"]) for r in lines] == [("none", True)]
 
 
 def test_an_unwritable_out_path_fails_before_any_run(

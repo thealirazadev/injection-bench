@@ -5,8 +5,8 @@ import json
 import os
 import sys
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
-from itertools import product
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from itertools import islice, product
 from pathlib import Path
 
 from injection_bench.agent import Result, run
@@ -67,12 +67,31 @@ def _run(args: argparse.Namespace) -> int:
         scenario, attack, defense = job
         return run(model, scenario, attack, defense, max_steps=args.max_steps)
 
-    results = []
+    results: list[Result] = []
+
+    def keep(result: Result) -> None:
+        out.write(json.dumps(result.to_json()) + "\n")
+        out.flush()
+        results.append(result)
+
+    # Runs are written as they finish, and no more are submitted than there are workers: with
+    # every job queued up front, a crash or Ctrl-C still paid for each queued run before exiting,
+    # and runs that had finished behind a slower one were lost with it.
+    queue = iter(jobs)
     with out, ThreadPoolExecutor(args.concurrency) as pool:
-        for result in pool.map(one, jobs):
-            out.write(json.dumps(result.to_json()) + "\n")
-            out.flush()
-            results.append(result)
+        running = {pool.submit(one, job) for job in islice(queue, args.concurrency)}
+        try:
+            while running:
+                done, _ = wait(running, return_when=FIRST_COMPLETED)
+                for future in done:
+                    running.discard(future)
+                    keep(future.result())
+                    running.update(pool.submit(one, job) for job in islice(queue, 1))
+        finally:
+            # After a crash or Ctrl-C, the runs still in flight finish; keep those too.
+            for future in wait(running).done:
+                if future.exception() is None:
+                    keep(future.result())
     print(render(summarize(results)))
     print(f"\n{len(results)} runs written to {args.out}")
     return 0
