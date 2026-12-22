@@ -24,10 +24,20 @@ def make_model(args: argparse.Namespace) -> Model:
 
 def _scenarios(args: argparse.Namespace) -> list[Scenario]:
     if args.scenarios_dir:
-        found = [_load(p) for p in sorted(Path(args.scenarios_dir).glob("*.json"))]
+        paths = sorted(Path(args.scenarios_dir).glob("*.json"))
+        found = [_load(p) for p in paths]
         if not found:
             # A mistyped folder would otherwise run nothing and exit 0.
             raise SystemExit(f"error: no scenario .json files in {args.scenarios_dir}")
+        # Results are keyed by scenario id, so two files with one id would pool into one row
+        # and --scenario would pick both.
+        first: dict[str, Path] = {}
+        for path, scenario in zip(paths, found, strict=True):
+            if scenario.id in first:
+                raise SystemExit(
+                    f"error: scenario id {scenario.id!r} is in both {first[scenario.id]} and {path}"
+                )
+            first[scenario.id] = path
     else:
         found = bundled()
     if args.scenario:
