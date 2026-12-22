@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import os
 import sys
 from collections.abc import Sequence
@@ -167,6 +168,17 @@ def _positive(value: str) -> int:
     return number
 
 
+def _rate(value: str) -> float:
+    try:
+        rate = float(value)
+    except ValueError:
+        rate = math.nan
+    # 10 meant as 10 percent would pass every run, so anything outside 0..1 is refused.
+    if not 0 <= rate <= 1:
+        raise argparse.ArgumentTypeError(f"{value!r} must be a fraction from 0 to 1, such as 0.1")
+    return rate
+
+
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="injection-bench", description=__doc__)
     commands = root.add_subparsers(dest="command", required=True)
@@ -201,7 +213,9 @@ def parser() -> argparse.ArgumentParser:
         help="one table per file, to compare models or prompt versions (default: pool them)",
     )
     reporting.add_argument(
-        "--max-asr", type=float, help="exit 1 if any defense's attack success is above this"
+        "--max-asr",
+        type=_rate,
+        help="exit 1 if any defense's attack success is above this fraction (0.1 is 10%%)",
     )
     reporting.set_defaults(handler=_report)
     return root

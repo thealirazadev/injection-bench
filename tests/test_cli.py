@@ -213,6 +213,14 @@ def test_an_unwritable_out_path_fails_before_any_run(
     assert model.runs == 0
 
 
+@pytest.mark.parametrize("value", ["10", "-0.1", "nan", "ten"])
+def test_max_asr_must_be_a_fraction(value: str, capsys: pytest.CaptureFixture[str]) -> None:
+    # --max-asr 10, meant as 10 percent, used to pass every run.
+    with pytest.raises(SystemExit):
+        cli.parser().parse_args(["report", "results.jsonl", "--max-asr", value])
+    assert "must be a fraction from 0 to 1" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("content", "error"), [("{", "invalid JSON"), ('{"id": "x"}', "x: missing 'task'")]
 )

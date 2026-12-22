@@ -83,8 +83,10 @@ notice).
 injection-bench report results.jsonl --max-asr 0.1
 ```
 
-Exits 1 if any defense's pooled attack success is above 10 percent. The gate uses the observed
-rate, not the top of its range, so it flags regressions without failing every small run.
+Exits 1 if any defense's pooled attack success is above 10 percent. `--max-asr` takes a
+fraction from 0 to 1, so a value such as `10` is refused rather than passing every run. The gate
+uses the observed rate, not the top of its range, so it flags regressions without failing every
+small run.
 Several files are pooled into one table, which suits shards of one run (`--scenario` split
 across machines). To compare models or prompt versions, give each its own file and add
 `--per-file`: the report prints one table per file, headed by the file name, and `--max-asr`
