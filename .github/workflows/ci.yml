@@ -11,6 +11,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       matrix:
         python: ["3.12", "3.13"]
@@ -24,3 +25,7 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run pytest
+      # The tests read the scenarios from the source tree; this checks the wheel ships them.
+      - run: uv build
+      - name: Run the built wheel
+        run: uvx --isolated --from "$(ls dist/*.whl)" injection-bench list
