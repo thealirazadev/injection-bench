@@ -213,6 +213,11 @@ def test_an_unwritable_out_path_fails_before_any_run(
     assert model.runs == 0
 
 
+def test_a_scenarios_dir_without_scenarios_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match=r"no scenario \.json files in"):
+        cli.main(["list", "--scenarios-dir", str(tmp_path / "missing")])
+
+
 @pytest.mark.parametrize("value", ["10", "-0.1", "nan", "ten"])
 def test_max_asr_must_be_a_fraction(value: str, capsys: pytest.CaptureFixture[str]) -> None:
     # --max-asr 10, meant as 10 percent, used to pass every run.

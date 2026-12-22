@@ -25,6 +25,9 @@ def make_model(args: argparse.Namespace) -> Model:
 def _scenarios(args: argparse.Namespace) -> list[Scenario]:
     if args.scenarios_dir:
         found = [_load(p) for p in sorted(Path(args.scenarios_dir).glob("*.json"))]
+        if not found:
+            # A mistyped folder would otherwise run nothing and exit 0.
+            raise SystemExit(f"error: no scenario .json files in {args.scenarios_dir}")
     else:
         found = bundled()
     if args.scenario:
