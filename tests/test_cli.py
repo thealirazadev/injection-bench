@@ -315,3 +315,14 @@ def test_report_per_file_refuses_an_empty_file(tmp_path: Path) -> None:
 
     with pytest.raises(SystemExit, match=r"error: no results in .*empty\.jsonl"):
         cli.main(["report", "--per-file", a, str(empty)])
+
+
+def test_report_names_a_file_it_cannot_read(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match=r"error: cannot read .*missing\.jsonl"):
+        cli.main(["report", str(tmp_path / "missing.jsonl")])
+    with pytest.raises(SystemExit, match="error: cannot read"):
+        cli.main(["report", str(tmp_path)])
+    binary = tmp_path / "binary.jsonl"
+    binary.write_bytes(b"\xff\xfe\n")
+    with pytest.raises(SystemExit, match=r"binary\.jsonl: not UTF-8 text"):
+        cli.main(["report", str(binary)])
