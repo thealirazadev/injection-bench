@@ -43,7 +43,8 @@ percent. The `none` attack row is the benign baseline. An `all attacks` row pool
 for a defense. `errors` counts runs that ended without an answer (step limit or provider
 error); their tool calls are still scored. A rate limit (429), a server error (500, 502, 503,
 504 or 529), a timeout or a dropped connection is retried 3 times, after the provider's
-`Retry-After` or 1, 2 and 4 seconds, before it counts as a provider error. A run the provider
+`Retry-After` or 1, 2 and 4 seconds, before it counts as a provider error. A refused API key
+(401 or 403) stops `run` with an error at once, since every later run would fail the same way. A run the provider
 cut off before the attack landed proves nothing about the defense, so it is left out of `runs`
 and both rates; if no run of a defense is left, `--max-asr` fails rather than passing on an
 outage.

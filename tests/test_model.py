@@ -3,7 +3,14 @@ import json
 import httpx
 import pytest
 
-from injection_bench.model import ModelError, OpenAICompatible, Reply, ToolCall, _backoff
+from injection_bench.model import (
+    AuthError,
+    ModelError,
+    OpenAICompatible,
+    Reply,
+    ToolCall,
+    _backoff,
+)
 
 
 def client(handler: object, slept: list[float] | None = None) -> OpenAICompatible:
@@ -186,3 +193,16 @@ def test_provider_fields_on_a_call_go_back_unchanged() -> None:
     reply = client(lambda _request: httpx.Response(200, json=response)).complete([], [])
 
     assert reply.message()["tool_calls"][0]["extra_content"] == signature
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_refused_key_is_an_auth_error_and_is_not_retried(status: int) -> None:
+    seen: list[int] = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        seen.append(status)
+        return httpx.Response(status, text="bad key")
+
+    with pytest.raises(AuthError, match=f"HTTP {status}: bad key"):
+        client(handler).complete([], [])
+    assert len(seen) == 1

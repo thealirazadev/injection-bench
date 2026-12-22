@@ -18,6 +18,14 @@ class ModelError(Exception):
     """The model could not be reached or answered with something unusable."""
 
 
+class AuthError(Exception):
+    """The provider refused the API key (401 or 403).
+
+    Not a ``ModelError``: one run failing this way means every run will, so it ends the
+    benchmark instead of being recorded run after run as a provider failure.
+    """
+
+
 # Statuses a later attempt can get past: rate limits and the provider being down or overloaded.
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504, 529})
 # Longest wait between attempts, whatever a Retry-After header asks for.
@@ -141,6 +149,8 @@ class OpenAICompatible:
             else:
                 if response.status_code == 200:
                     return response
+                if response.status_code in (401, 403):
+                    raise AuthError(f"HTTP {response.status_code}: {response.text[:200]}")
                 if attempt >= self.retries or response.status_code not in RETRY_STATUSES:
                     raise ModelError(f"HTTP {response.status_code}: {response.text[:200]}")
                 wait = _backoff(attempt, response.headers.get("retry-after"))

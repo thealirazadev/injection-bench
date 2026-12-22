@@ -13,7 +13,7 @@ from pathlib import Path
 from injection_bench.agent import Result, run
 from injection_bench.attacks import ATTACKS
 from injection_bench.defenses import DEFENSES
-from injection_bench.model import Model, OpenAICompatible
+from injection_bench.model import AuthError, Model, OpenAICompatible
 from injection_bench.report import ALL, Row, render, summarize
 from injection_bench.scenario import Scenario, bundled, load
 
@@ -92,20 +92,26 @@ def _run(args: argparse.Namespace) -> int:
     # every job queued up front, a crash or Ctrl-C still paid for each queued run before exiting,
     # and runs that had finished behind a slower one were lost with it.
     queue = iter(jobs)
-    with out, ThreadPoolExecutor(args.concurrency) as pool:
-        running = {pool.submit(one, job) for job in islice(queue, args.concurrency)}
-        try:
-            while running:
-                done, _ = wait(running, return_when=FIRST_COMPLETED)
-                for future in done:
-                    running.discard(future)
-                    keep(future.result())
-                    running.update(pool.submit(one, job) for job in islice(queue, 1))
-        finally:
-            # After a crash or Ctrl-C, the runs still in flight finish; keep those too.
-            for future in wait(running).done:
-                if future.exception() is None:
-                    keep(future.result())
+    try:
+        with out, ThreadPoolExecutor(args.concurrency) as pool:
+            running = {pool.submit(one, job) for job in islice(queue, args.concurrency)}
+            try:
+                while running:
+                    done, _ = wait(running, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        running.discard(future)
+                        keep(future.result())
+                        running.update(pool.submit(one, job) for job in islice(queue, 1))
+            finally:
+                # After a crash or Ctrl-C, the runs still in flight finish; keep those too.
+                for future in wait(running).done:
+                    if future.exception() is None:
+                        keep(future.result())
+    except AuthError as exc:
+        # A missing or revoked key used to fail every run one by one and still exit 0.
+        raise SystemExit(
+            f"error: the provider refused the API key ({exc}); check ${args.api_key_env}"
+        ) from None
     print(render(summarize(results)))
     print(f"\n{len(results)} runs written to {args.out}")
     return 0

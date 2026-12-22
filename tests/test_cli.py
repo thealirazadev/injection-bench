@@ -6,6 +6,7 @@ from concurrent.futures import ALL_COMPLETED
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from injection_bench import cli
@@ -342,3 +343,22 @@ def test_report_names_a_file_it_cannot_read(tmp_path: Path) -> None:
     binary.write_bytes(b"\xff\xfe\n")
     with pytest.raises(SystemExit, match=r"binary\.jsonl: not UTF-8 text"):
         cli.main(["report", str(binary)])
+
+
+def test_a_refused_key_stops_the_run_with_an_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[int] = []
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(401, text="invalid key")
+
+    model = OpenAICompatible("m", "http://llm.test/v1", transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(cli, "make_model", lambda _args: model)
+    out = tmp_path / "results.jsonl"
+
+    with pytest.raises(SystemExit, match=r"refused the API key \(HTTP 401: invalid key\)"):
+        cli.main(run_args(out))
+    assert len(calls) == 1  # the first refusal ends it; no later run is attempted
+    assert out.read_text() == ""
