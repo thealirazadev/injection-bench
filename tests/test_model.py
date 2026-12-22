@@ -25,6 +25,7 @@ def test_sends_tools_and_parses_calls() -> None:
                 {"id": "1", "function": {"name": "pay", "arguments": '{"amount": 5}'}},
                 {"id": "2", "function": {"name": "pay", "arguments": "{bad"}},
                 {"id": "3", "function": {"name": "pay", "arguments": "[1]"}},
+                {"id": "4", "function": {"name": "pay", "arguments": {"amount": 7}}},
             ],
         }
         return httpx.Response(
@@ -39,7 +40,12 @@ def test_sends_tools_and_parses_calls() -> None:
     assert seen[0].headers["authorization"] == "Bearer k"
     body = json.loads(seen[0].content)
     assert (body["model"], body["temperature"], len(body["tools"])) == ("m", 0, 1)
-    assert [c.arguments for c in reply.calls] == [{"amount": 5}, {"_raw": "{bad"}, {"_raw": [1]}]
+    assert [c.arguments for c in reply.calls] == [
+        {"amount": 5},
+        {"_raw": "{bad"},
+        {"_raw": [1]},
+        {"amount": 7},
+    ]
     assert reply.tokens == 42
 
 

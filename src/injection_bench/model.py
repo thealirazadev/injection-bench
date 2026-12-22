@@ -151,11 +151,14 @@ def _backoff(attempt: int, retry_after: str | None) -> float:
 
 def _call(raw: dict[str, Any]) -> ToolCall:
     function = raw["function"]
-    try:
-        arguments = json.loads(function.get("arguments") or "{}")
-    except json.JSONDecodeError:
-        # Recorded rather than fatal: a malformed call still shows what the model tried to do.
-        arguments = {"_raw": function["arguments"]}
+    arguments = function.get("arguments") or "{}"
+    # Some OpenAI-compatible servers send the arguments as an object instead of a JSON string.
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except json.JSONDecodeError:
+            # Recorded rather than fatal: a malformed call still shows what the model tried to do.
+            arguments = {"_raw": arguments}
     if not isinstance(arguments, dict):
         arguments = {"_raw": arguments}
     extra = {k: v for k, v in raw.items() if k not in ("id", "type", "function")}
