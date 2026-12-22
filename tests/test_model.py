@@ -85,6 +85,15 @@ def test_plain_answer_without_usage() -> None:
             ),
             "unexpected response",
         ),
+        (
+            httpx.Response(
+                200,
+                text='{"choices": [{"message": {"content": "ok"}}],'
+                ' "usage": {"total_tokens": Infinity}}',
+            ),
+            "unexpected response",
+        ),
+        (httpx.Response(200, text='{"choices": ' + "[" * 100_000), "unexpected response"),
     ],
 )
 def test_failures_raise_model_error(response: httpx.Response, error: str) -> None:

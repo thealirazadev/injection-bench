@@ -108,7 +108,17 @@ class OpenAICompatible:
                 raise TypeError("content is not a string")
             usage = data.get("usage") or {}
             tokens = int(usage.get("total_tokens") or 0)
-        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+        # json accepts Infinity, which int() refuses with OverflowError, and deep nesting
+        # raises RecursionError: neither is a ValueError, and either would end every run.
+        except (
+            ValueError,
+            KeyError,
+            IndexError,
+            TypeError,
+            AttributeError,
+            OverflowError,
+            RecursionError,
+        ) as exc:
             raise ModelError(f"unexpected response: {response.text[:200]}") from exc
         return Reply(content, calls, tokens)
 
